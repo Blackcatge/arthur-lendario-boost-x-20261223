@@ -1,54 +1,54 @@
-// Boost X entry for make.fun (round boost-x-daily-20261223-2000).
-// Node 22, standard library only, no network.
-// Reads POSTS.json beside this file, validates the list of quote-post
-// addresses, and copies it to /output when that directory is available
-// (MAKEFUN_OUTPUT_DIR overrides it); otherwise prints the summary.
+// Centuries of spells — the hand-in program for this Boost X entry.
+// It runs under Node 22 using only the standard library, offline.
+// Job: check the post list beside it, then copy that list to the
+// output folder the grader provides, byte for byte, every run.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const postsPath = join(here, "POSTS.json");
-const raw = readFileSync(postsPath, "utf8");
-const data = JSON.parse(raw);
+const folder = dirname(fileURLToPath(import.meta.url));
+const listPath = join(folder, "POSTS.json");
+const listBytes = readFileSync(listPath, "utf8");
+const parsed: unknown = JSON.parse(listBytes);
 
-if (!data || !Array.isArray(data.posts)) {
-  throw new Error('POSTS.json must be {"posts": [...]}');
-}
-const posts: string[] = data.posts;
-if (posts.length < 1 || posts.length > 4) {
-  throw new Error("POSTS.json must name 1 to 4 posts");
-}
-const pattern = /^https:\/\/(www\.|mobile\.)?(x\.com|twitter\.com)\/([A-Za-z0-9_]+)\/status\/(\d+)$/;
-const seen = new Set<string>();
-let handle: string | null = null;
-for (const url of posts) {
-  const match = pattern.exec(url);
-  if (!match) {
-    throw new Error(`not an X post address: ${url}`);
-  }
-  if (handle === null) {
-    handle = match[3];
-  } else if (handle !== match[3]) {
-    throw new Error("all posts must come from one X account");
-  }
-  if (seen.has(match[4])) {
-    throw new Error(`duplicate post: ${url}`);
-  }
-  seen.add(match[4]);
+function refuse(reason: string): never {
+  throw new Error(`POSTS.json refused: ${reason}`);
 }
 
-const summary = {
-  round: "boost-x-daily-20261223-2000",
-  account: handle,
-  posts,
-};
-
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-if (process.env.MAKEFUN_OUTPUT_DIR || existsSync("/output")) {
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, "POSTS.json"), raw);
-  writeFileSync(join(outDir, "summary.json"), JSON.stringify(summary, null, 2) + "\n");
+if (typeof parsed !== "object" || parsed === null || !("posts" in parsed)) {
+  refuse("expected an object holding a posts list");
 }
-console.log(JSON.stringify(summary, null, 2));
+const posts = (parsed as { posts: unknown }).posts;
+if (!Array.isArray(posts) || posts.some((item) => typeof item !== "string")) {
+  refuse("posts must be a list of address strings");
+}
+if (posts.length === 0 || posts.length > 4) {
+  refuse("name between one and four posts");
+}
+
+const addressShape = new RegExp(
+  "^https://(?:www\\.|mobile\\.)?(?:x|twitter)\\.com/([A-Za-z0-9_]+)/status/([0-9]+)$",
+);
+let owner: string | undefined;
+const counted = new Set<string>();
+for (const address of posts as string[]) {
+  const found = addressShape.exec(address);
+  if (found === null) {
+    refuse(`not an X status address: ${address}`);
+  }
+  owner ??= found[1];
+  if (found[1] !== owner) {
+    refuse("every post must belong to the same account");
+  }
+  if (counted.has(found[2])) {
+    refuse(`the same post is named twice: ${address}`);
+  }
+  counted.add(found[2]);
+}
+
+const target = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+if (process.env.MAKEFUN_OUTPUT_DIR !== undefined || existsSync(target)) {
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, "POSTS.json"), listBytes);
+}
